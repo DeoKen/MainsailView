@@ -148,7 +148,12 @@ class App : Application(), DefaultLifecycleObserver {
     }
 
     /** Closes the page, the notification, every screen, and finally the process. */
+    private var shuttingDown = false
+
     fun shutdown(reason: String) {
+        // Removing the task below triggers onTaskRemoved, which calls this again.
+        if (shuttingDown) return
+        shuttingDown = true
         Diag.log("Closed: $reason")
         handler.removeCallbacksAndMessages(null)
         releaseWakeLock()

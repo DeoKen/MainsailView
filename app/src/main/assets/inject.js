@@ -219,8 +219,13 @@
     function scheduleRecovery() {
         if (recoveryTimer) return;
         log('Will press Try again in 6 s if still disconnected');
-        recoveryTimer = setTimeout(function () {
+        recoveryTimer = setTimeout(function check() {
             recoveryTimer = null;
+            if (mainSocket && mainSocket.readyState === NativeWS.CONNECTING) {
+                // Mainsail is mid-retry: look again later rather than interrupt it.
+                recoveryTimer = setTimeout(check, 6000);
+                return;
+            }
             if (!mv.connectionLost()) {
                 log('Reconnected by itself');
                 return;

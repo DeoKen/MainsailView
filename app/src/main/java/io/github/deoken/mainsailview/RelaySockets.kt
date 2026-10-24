@@ -66,7 +66,10 @@ object RelaySockets {
 
     /** Closes every relayed connection (page reload/navigation, WebView destroyed). */
     fun closeAll() {
-        sockets.values.forEach { it.ws.cancel() }
+        sockets.values.forEach {
+            it.cancelled = true
+            it.ws.cancel()
+        }
         sockets.clear()
         reply = null
     }
@@ -114,6 +117,7 @@ object RelaySockets {
 
     private class Relay(val id: Int) : WebSocketListener() {
         lateinit var ws: WebSocket
+        var cancelled = false // closed by us (page reload, app closing): not worth logging
         private var closed = false
         private val held = ArrayList<String>()
 
@@ -171,7 +175,7 @@ object RelaySockets {
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            Diag.log("Printer connection failed: ${t.javaClass.simpleName}${t.message?.let { ": $it" } ?: ""}")
+            if (!cancelled) Diag.log("Printer connection failed: ${t.javaClass.simpleName}${t.message?.let { ": $it" } ?: ""}")
             finish(1006, "", clean = false)
         }
     }

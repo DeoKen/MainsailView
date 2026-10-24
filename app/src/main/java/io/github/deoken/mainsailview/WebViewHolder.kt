@@ -153,9 +153,13 @@ object WebViewHolder {
         applyScale(force = false)
     }
 
-    /** Page width for the current UI scale, or 0 for Mainsail's own (device width). */
+    /**
+     * Page width for the current UI scale, or 0 if not known yet. Always a fixed number, even
+     * at 100%: with Mainsail's own "device width" the page widens when the screen rotates,
+     * and that ends fullscreen (seen in the connection log at 100% but not below it).
+     */
     private fun pageWidth(): Int =
-        if (uiScale == 1f || viewWidthDp <= 0f) 0 else Math.round(viewWidthDp / uiScale)
+        if (viewWidthDp <= 0f) 0 else Math.round(viewWidthDp / uiScale)
 
     /**
      * Applies the UI scale to the page and fits it to the screen. Only when the width or
