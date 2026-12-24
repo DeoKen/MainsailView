@@ -88,7 +88,7 @@ class App : Application(), DefaultLifecycleObserver {
             return
         }
         PrinterStatus.check(printer) { state ->
-            if (backgroundSince == 0L || shuttingDown) return@check // came back meanwhile
+            if (!backgroundExpired() || shuttingDown) return@check // came back meanwhile
             unanswered = if (state == PrintState.OFFLINE) unanswered + 1 else 0
             val printing = PrinterStatus.lastReached(printer).isActive && unanswered <= MAX_UNANSWERED
             if (printing) putOffClosing("${printer.name} is printing") else shutdown("close timer")

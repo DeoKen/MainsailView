@@ -13,6 +13,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 
 /** Something the user asked to save, waiting for them to pick where. */
@@ -28,8 +29,8 @@ object Downloads {
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    // Files being written or waiting their turn. Main thread only.
-    private val unfinished = mutableSetOf<Uri>()
+    /** Files being written or waiting their turn. */
+    private val unfinished = CopyOnWriteArraySet<Uri>()
 
     /** Whether something is still being saved (the close timer waits for it). */
     val isBusy get() = unfinished.isNotEmpty()
@@ -66,11 +67,11 @@ object Downloads {
                         is PendingDownload.Remote -> fetch(download, it)
                     }
                 }
-                main.post { unfinished.remove(target) }
+                unfinished.remove(target)
                 toast(app, app.getString(R.string.saved, download.fileName))
             } catch (e: Exception) {
                 delete(app, target)
-                main.post { unfinished.remove(target) }
+                unfinished.remove(target)
                 toast(app, app.getString(R.string.save_failed, e.message ?: e.javaClass.simpleName))
             }
         }
