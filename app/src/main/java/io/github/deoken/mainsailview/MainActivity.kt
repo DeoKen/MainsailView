@@ -8,12 +8,13 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.style.ForegroundColorSpan
+import android.text.style.ImageSpan
 import android.util.Rational
 import android.view.View
 import android.view.ViewGroup
@@ -340,13 +341,25 @@ class MainActivity : AppCompatActivity(), WebViewHolder.Host {
             tab.text = if (label == null) {
                 printer.name
             } else {
-                // Offline is hollow, so it isn't told by its colour alone.
-                SpannableStringBuilder(if (label == R.string.state_offline) "○" else "●").apply {
-                    setSpan(ForegroundColorSpan(ContextCompat.getColor(this@MainActivity, color)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    append("  ").append(printer.name)
+                // The first space is where the dot is drawn.
+                SpannableStringBuilder("  ").append(printer.name).apply {
+                    val dot = dot(ContextCompat.getColor(this@MainActivity, color), hollow = label == R.string.state_offline)
+                    setSpan(dot, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
         }
+    }
+
+    /** Offline is [hollow], so it isn't told by its colour alone. */
+    private fun dot(color: Int, hollow: Boolean): ImageSpan {
+        val density = resources.displayMetrics.density
+        val size = (10 * density).toInt()
+        val circle = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            if (hollow) setStroke((2 * density).toInt(), color) else setColor(color)
+            setBounds(0, 0, size, size)
+        }
+        return ImageSpan(circle, if (Build.VERSION.SDK_INT >= 29) ImageSpan.ALIGN_CENTER else ImageSpan.ALIGN_BASELINE)
     }
 
     private fun applyBarPosition() {
