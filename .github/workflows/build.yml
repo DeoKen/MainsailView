@@ -57,7 +57,7 @@ jobs:
         run: |
           curl -fsSL -o mainsail.zip https://github.com/mainsail-crew/mainsail/releases/latest/download/mainsail.zip
           unzip -q mainsail.zip -d mainsail
-          pip install aiohttp
+          pip install aiohttp pillow
 
       - name: Let the emulator use KVM
         run: |

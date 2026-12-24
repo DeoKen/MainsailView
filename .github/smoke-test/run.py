@@ -135,13 +135,14 @@ wait_for("the offline printer is retried", lambda: f"retrying: {DEAD}" in log(),
 open_app("mock")
 wait_for("Mainsail connected", lambda: "Connected to the printer (Mainsail" in log(), 60)
 mock_printer.state["page_delay"] = 0
-time.sleep(8)
+time.sleep(12)
 check("the page is still the new printer's", f"Loading http://{DEAD}" not in log().split("Connected to the printer")[1])
 screenshot("2-connected")
+wait_for("the tabs show what each printer does", lambda: {"Dead, offline", "Mock, idle"} <= ui().keys(), 40)
 
 step("Stays connected and open in the background while printing")
 mock_printer.state["print"] = "printing"
-time.sleep(12)
+wait_for("the tab shows it's printing", lambda: "Mock, printing" in ui(), 40)
 screenshot("3-printing")
 connections = mock_printer.state["connections"]
 home()
@@ -184,13 +185,17 @@ home()
 wait_for("the app closed", lambda: not pid(), 150)
 check("because of the timer", "Closed: close timer" in log())
 
-step("Fold and split-screen")
-width, height = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
-sh(f"settings put global display_features 'fold-[0,{height // 2},{width},{height // 2}]'")
-restart_with(selected_printer_id="mock")
-time.sleep(8)
+step("Cover screen and split-screen on a foldable")
+restart_with(selected_printer_id="mock", fold_seen=True)  # a foldable, whose fold isn't in the window
+wait_for("no fold: the cover screen", lambda: "On the cover screen" in log(), 20)
+task = re.search(rf"taskId=(\d+): {re.escape(PKG)}", sh("am stack list"))
+print(task, sh(f"dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage {task[1]} 1"))
+sh("am start -a android.settings.SETTINGS")
+time.sleep(6)
+screenshot("7-split")
+print(sh("am stack list")[:1500])
 print(log())
-sh("settings put global display_features ''")
+print("split-screen counts as the main screen:", "On the main screen, in split-screen" in log())
 
 step("Updates itself")
 release = subprocess.run(["gh", "api", "repos/{owner}/{repo}/releases/latest", "--jq", ".tag_name"], capture_output=True, text=True)
@@ -211,3 +216,15 @@ else:
     print(log())
 
 print("\nAll good.")
+
+# TEMPORARY: small copies in the log
+import base64, io  # noqa: E402
+from PIL import Image  # noqa: E402
+for shot in sorted(OUT.glob("*.png")):
+    image = Image.open(shot).convert("RGB")
+    image.thumbnail((900, 900))
+    data = io.BytesIO()
+    image.save(data, "JPEG", quality=60)
+    text = base64.b64encode(data.getvalue()).decode()
+    for i in range(0, len(text), 4000):
+        print(f"SHOT {shot.stem} {text[i:i + 4000]}")
