@@ -28,9 +28,33 @@ object Downloads {
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
+    // Files being written or waiting their turn. Main thread only.
+    private val unfinished = mutableSetOf<Uri>()
+
+    /** Whether something is still being saved (the close timer waits for it). */
+    val isBusy get() = unfinished.isNotEmpty()
+
+    /** The app is closing: removes files that aren't complete, which would look like good ones. */
+    fun abort(context: Context) {
+        unfinished.forEach { target ->
+            Diag.log("Removed an unfinished download")
+            delete(context, target)
+        }
+        unfinished.clear()
+    }
+
+    private fun delete(context: Context, target: Uri) {
+        try {
+            DocumentsContract.deleteDocument(context.contentResolver, target)
+        } catch (e: Exception) {
+            // Not every storage app can delete.
+        }
+    }
+
     /** Writes [download] to the document the user picked, off the main thread. */
     fun save(context: Context, download: PendingDownload, target: Uri) {
         val app = context.applicationContext
+        unfinished.add(target)
         if (download is PendingDownload.Remote) toast(app, app.getString(R.string.downloading, download.fileName))
         executor.execute {
             try {
@@ -42,12 +66,11 @@ object Downloads {
                         is PendingDownload.Remote -> fetch(download, it)
                     }
                 }
+                main.post { unfinished.remove(target) }
                 toast(app, app.getString(R.string.saved, download.fileName))
             } catch (e: Exception) {
-                try {
-                    DocumentsContract.deleteDocument(app.contentResolver, target)
-                } catch (ignored: Exception) {
-                }
+                delete(app, target)
+                main.post { unfinished.remove(target) }
                 toast(app, app.getString(R.string.save_failed, e.message ?: e.javaClass.simpleName))
             }
         }

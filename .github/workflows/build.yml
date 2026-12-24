@@ -3,6 +3,14 @@ name: Build APK
 # Manual only: run it from the Actions tab ("Run workflow") when a build is wanted.
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish it as a release (installed apps then update themselves to it)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -17,10 +25,77 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+      - name: Build
+        run: |
+          mkdir out
+          # An "older version", for testing that the app can update itself.
+          ./gradlew --no-daemon assembleRelease -PbuildNumber=2
+          mv app/build/outputs/apk/release/app-release.apk out/older.apk
+          ./gradlew --no-daemon assembleRelease -PbuildNumber=${{ github.run_number }}
+          mv app/build/outputs/apk/release/app-release.apk out/MainsailView-0.3.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MainsailView-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: apk
+          path: out/
+
+  smoke-test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: out
+
+      - name: Get the latest Mainsail
+        run: |
+          curl -fsSL -o mainsail.zip https://github.com/mainsail-crew/mainsail/releases/latest/download/mainsail.zip
+          unzip -q mainsail.zip -d mainsail
+          pip install aiohttp
+
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Test on an emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          script: python3 .github/smoke-test/run.py out/MainsailView-0.3.${{ github.run_number }}.apk out/older.apk mainsail screenshots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/
+
+  publish:
+    needs: [build, smoke-test]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: out
+
+      - name: Publish the release
+        run: |
+          version=0.3.${{ github.run_number }}
+          gh release create "v$version" "out/MainsailView-$version.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --latest --title "MainsailView $version" --notes "Download **MainsailView-$version.apk** on your phone and open it to install. Installed versions update themselves."

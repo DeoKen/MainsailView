@@ -43,10 +43,11 @@ class QuickZoom(private val webView: WebView) : View.OnTouchListener {
     }).apply { isQuickScaleEnabled = true }
 
     override fun onTouch(v: View, event: MotionEvent): Boolean {
+        val wasActive = active // the detector ends the zoom itself when the finger lifts
         current = event
         detector.onTouchEvent(event)
         current = null
-        if (!active) return false
+        if (!active) return wasActive
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) end()
         return true // swallow the finger's own events while it drives the zoom

@@ -7,7 +7,10 @@
     <string name="pref_address_hint">e.g. 192.168.1.50 or http://voron.local:81</string>
     <string name="pref_bar_position">Toolbar position</string>
     <string name="pref_kill_minutes">Close after this long in background (minutes)</string>
-    <string name="pref_kill_minutes_summary">%1$s min. 0 = never close.</string>
+    <string name="pref_kill_minutes_summary">%1$d min. 0 = never close.</string>
+    <string name="pref_kill_minutes_never">Never. The phone\'s processor stays awake in the background until you close the app, which drains the battery.</string>
+    <string name="pref_keep_open_printing">Stay open while printing</string>
+    <string name="pref_keep_open_printing_summary">Don\'t close in the background while the open printer is printing or paused. Uses more battery on long prints.</string>
     <string name="pref_keep_screen_on">Keep screen on</string>
     <string name="pref_keep_screen_on_summary">While the app is on screen</string>
     <string name="top">Top</string>
@@ -15,6 +18,7 @@
     <string name="notif_channel">Keep connected</string>
     <string name="notif_title">Keeping printers connected</string>
     <string name="notif_text">Tap to open. Closes after %1$d min in background.</string>
+    <string name="notif_text_printing">Tap to open. Closes after %1$d min in background, or when the print is done.</string>
     <string name="notif_text_never">Tap to open.</string>
     <string name="close">Close</string>
     <string name="downloading">Downloading %1$s…</string>
@@ -33,7 +37,22 @@
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
     <string name="delete">Delete</string>
-    <string name="move_up">Move up</string>
+    <string name="delete_printer">Delete %1$s?</string>
+    <string name="drag_to_reorder">Drag to reorder</string>
+    <string name="test_connection">Test connection</string>
+    <string name="testing">Testing…</string>
+    <string name="test_ok">Connected. Klipper: %1$s, Moonraker %2$s</string>
+    <string name="test_login">Found it. Moonraker wants a login, which Mainsail will ask for. The dot on the tab won\'t work.</string>
+    <string name="test_unreachable">No answer: %1$s</string>
+    <string name="test_not_moonraker">Something answers there, but it isn\'t Moonraker (HTTP %1$d). Check the address and port.</string>
+    <string name="test_no_mainsail">Moonraker answers there, but Mainsail doesn\'t. Try it without the port, or with Mainsail\'s port.</string>
+    <string name="test_bad_address">That isn\'t a valid address.</string>
+    <string name="printer_state">%1$s, %2$s</string>
+    <string name="state_offline">offline</string>
+    <string name="state_error">Klipper stopped or not running</string>
+    <string name="state_idle">idle</string>
+    <string name="state_printing">printing</string>
+    <string name="state_paused">paused</string>
     <string name="address_required">Enter an address</string>
     <string name="pref_ui_scale_main">UI scale · main screen</string>
     <string name="pref_ui_scale_cover">UI scale · cover screen</string>
@@ -53,7 +72,7 @@
     <string name="battery_allow">Allow</string>
     <string name="not_now">Not now</string>
     <string name="pref_screens">Detected screen</string>
-    <string name="pref_screens_summary">%1$s · window spans the fold: %2$s · foldable: %3$s</string>
+    <string name="pref_screens_summary">%1$s · window spans the fold: %2$s · foldable: %3$s · split-screen: %4$s</string>
     <string name="screen_main">Main screen</string>
     <string name="screen_cover">Cover screen</string>
     <string name="yes">yes</string>
@@ -64,4 +83,22 @@
     <string name="copy">Copy</string>
     <string name="clear">Clear</string>
     <string name="copied">Log copied</string>
+    <string name="category_updates">Updates</string>
+    <string name="pref_auto_update">Update automatically</string>
+    <string name="pref_auto_update_summary">Downloads new versions from GitHub and installs them when the app closes</string>
+    <string name="pref_app_version">App version</string>
+    <string name="app_version_summary">%1$s. %2$s</string>
+    <string name="update_own_build">Built outside GitHub releases, so it doesn\'t update itself.</string>
+    <string name="update_tap_check">Tap to look for an update.</string>
+    <string name="update_checking">Looking for an update…</string>
+    <string name="update_none">Up to date.</string>
+    <string name="update_ready">%1$s is ready and installs when the app closes. Tap to install it now.</string>
+    <string name="update_ready_manual">%1$s is ready. Tap to install it.</string>
+    <string name="update_needs_permission">%1$s is ready. Tap to let this app install updates.</string>
+    <string name="update_failed">Update failed: %1$s</string>
+    <string name="update_ready_title">Version %1$s is ready</string>
+    <string name="update_tap_install">Tap to install it.</string>
+    <string name="update_install">Install</string>
+    <string name="update_install_message">The app closes while it\'s installed. Open it again afterwards.</string>
+    <string name="update_permission_message">Turn on \"Allow from this source\" for MainsailView, and it will install updates by itself whenever it closes.</string>
 </resources>

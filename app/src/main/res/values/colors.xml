@@ -1,4 +1,10 @@
 <resources>
     <color name="ic_launcher_background">#1E2A38</color>
     <color name="ic_launcher_foreground">#E8EEF4</color>
+    <!-- Dots on the printer tabs; readable on both the light and the dark toolbar. -->
+    <color name="state_offline">#8A8A8A</color>
+    <color name="state_error">#E53935</color>
+    <color name="state_idle">#43A047</color>
+    <color name="state_printing">#1E88E5</color>
+    <color name="state_paused">#F57C00</color>
 </resources>

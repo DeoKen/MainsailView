@@ -59,6 +59,21 @@ object WebViewHolder {
     private var loadRetries = 0
     private var lostAtLastCheck = false
     private const val MAX_LOAD_RETRIES = 40 // every 3 s, so about 2 minutes
+    private var retryPending = false
+    private var lastLoadError = ""
+
+    // Asked for a printer's page, but the previous page is still the one on screen.
+    private var opening = false
+
+    private val retryLoad = Runnable {
+        retryPending = false
+        if (pageFailed && App.instance.isInForeground) reload(null)
+    }
+
+    private fun cancelRetry() {
+        retryPending = false
+        main.removeCallbacks(retryLoad)
+    }
 
     // UI scale is done by the page itself (viewport width), so pinch-zoom works on top of it:
     // the page is laid out (WebView width / scale) CSS px wide and zoomed out to fit.
@@ -108,15 +123,28 @@ object WebViewHolder {
     fun ensureLoaded(url: String?) {
         val wv = webView ?: return
         if (url == loadedUrl) return
+        // A retry still waiting for the previous printer would cancel this load.
+        cancelRetry()
+        pageFailed = false
+        loadRetries = 0
+        lostAtLastCheck = false
+        lastLoadError = ""
+        opening = true
         loadedUrl = url
         clearHistoryOnLoad = true // don't let Back walk into the other printer
         wv.loadUrl(url ?: "about:blank")
     }
 
-    fun reload(reason: String) {
-        Diag.log("Reloading the page: $reason")
+    /** Reloads the selected printer's page. A null [reason] (a routine retry) isn't logged. */
+    fun reload(reason: String?) {
+        if (reason != null) Diag.log("Reloading the page: $reason")
+        val wv = webView ?: return
+        cancelRetry()
+        pageFailed = false // until this attempt fails too
         lostAtLastCheck = false
-        webView?.reload()
+        val url = loadedUrl
+        // WebView.reload() would go back to the previous printer, whose page is still showing.
+        if (opening && url != null) wv.loadUrl(url) else wv.reload()
     }
 
     /**
@@ -129,7 +157,7 @@ object WebViewHolder {
         val wv = webView ?: return
         if (loadedUrl == null) return
         if (pageFailed) {
-            reload("the page had failed to load")
+            if (immediate || !retryPending) reload(if (immediate) "the page had failed to load" else null)
             return
         }
         wv.evaluateJavascript("window.__mainsailView ? window.__mainsailView.connectionLost() : false") { result ->
@@ -202,9 +230,12 @@ object WebViewHolder {
     fun destroy() {
         RelaySockets.closeAll()
         val wv = webView ?: return
+        cancelRetry()
         webView = null
         wrapper = null
         loadedUrl = null
+        pageFailed = false
+        opening = false
         (wv.parent as? ViewGroup)?.removeView(wv)
         wv.destroy()
     }
@@ -335,19 +366,26 @@ object WebViewHolder {
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            if (url != "about:blank") Diag.log("Loading $url")
+            if (url != "about:blank" && lastLoadError.isEmpty()) Diag.log("Loading $url")
             RelaySockets.closeAll() // connections belong to the page being replaced
             appliedScale = ""
+            opening = false
             pageFailed = false
             if (!hasDocumentStartScript) view.evaluateJavascript(injectJs, null)
             host?.onNavigationChanged()
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
-            if (!pageFailed) loadRetries = 0
+            if (!pageFailed) {
+                loadRetries = 0
+                if (lastLoadError.isNotEmpty()) Diag.log("Loaded $url")
+                lastLoadError = ""
+            }
+            // Loaded while the app is in the background: this new page's webcams weren't paused yet.
+            if (!App.instance.isInForeground) suspendCams()
             applyScale(force = true)
             if (!hasDocumentStartScript) view.evaluateJavascript(injectJs, null)
-            if (clearHistoryOnLoad && url != "about:blank") {
+            if (clearHistoryOnLoad && !opening && url != "about:blank") {
                 clearHistoryOnLoad = false
                 view.clearHistory()
             }
@@ -358,11 +396,19 @@ object WebViewHolder {
         // locked): keep retrying while the app is open instead of leaving an error page.
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
             if (!request.isForMainFrame || view !== webView) return
-            Diag.log("Page failed to load: ${error.description}")
+            // The previous printer's failure, reported after switching to this one.
+            if (opening && request.url.authority != loadedUrl?.let { Uri.parse(it).authority }) return
+            opening = false
             pageFailed = true
+            // Log an unreachable printer once, not on every retry.
+            val problem = "${request.url.authority}: ${error.description}"
+            if (problem != lastLoadError) Diag.log("Page failed to load, retrying: $problem")
+            lastLoadError = problem
             if (App.instance.isInForeground && loadRetries < MAX_LOAD_RETRIES) {
                 loadRetries++
-                main.postDelayed({ if (pageFailed && App.instance.isInForeground) reload("retrying the failed load") }, 3_000)
+                retryPending = true
+                main.removeCallbacks(retryLoad)
+                main.postDelayed(retryLoad, 3_000)
             }
         }
 

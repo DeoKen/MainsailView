@@ -3,6 +3,7 @@ package io.github.deoken.mainsailview
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
@@ -36,12 +37,19 @@ object RelaySockets {
         .readTimeout(0, TimeUnit.MILLISECONDS) // a websocket waits for messages indefinitely
         // Our own liveness check, done here where the phone doesn't freeze it: if the printer
         // stops answering pings, the connection fails and Mainsail reconnects. (Mainsail's own
-        // 10 s check is switched off for relayed connections, see inject.js.)
+        // 10 s check is kept satisfied for relayed connections, see keepAlive in inject.js.)
         .pingInterval(15, TimeUnit.SECONDS)
         .build()
 
     private const val BATCH_SIZE = 500
-    private const val MAX_HELD = 20_000
+
+    // More than this (roughly 15-20 minutes' worth) is not worth replaying: the page gets a
+    // fresh connection on return instead, and with it the printer's current state and history.
+    private const val MAX_HELD = 5_000
+
+    // A connection opened while in the background is passed on live for this long, so that
+    // Mainsail gets the answers it needs to finish starting up.
+    private const val SETTLE_MS = 20_000L
 
     // While the app is in the background the page may be frozen; hold incoming messages and
     // hand them over in one go on return. Delivered one by one, a backlog of thousands of
@@ -119,10 +127,16 @@ object RelaySockets {
         lateinit var ws: WebSocket
         var cancelled = false // closed by us (page reload, app closing): not worth logging
         private var closed = false
+        private var openedAt = 0L
         private val held = ArrayList<String>()
+        private var overflowed = false // too much was held; it was dropped
 
         /** Hands held messages to the page, in order, a batch at a time. */
         fun flush() {
+            if (overflowed) {
+                restart()
+                return
+            }
             var start = 0
             while (start < held.size) {
                 val end = minOf(start + BATCH_SIZE, held.size)
@@ -131,6 +145,19 @@ object RelaySockets {
             }
             held.clear()
         }
+
+        /** Tells the page its connection is gone, so Mainsail opens a new one and reloads the printer's data. */
+        private fun restart() {
+            Diag.log("Away for long: refreshing the printer data with a new connection")
+            cancelled = true
+            closed = true
+            sockets.remove(id)
+            ws.cancel()
+            sendClose(1001, "", clean = false)
+        }
+
+        private fun sendClose(code: Int, reason: String, clean: Boolean) =
+            toPage(JSONObject().put("t", "close").put("id", id).put("code", code).put("reason", reason).put("clean", clean))
 
         // OkHttp calls back on its own thread; hand everything to the main thread, in order,
         // and drop events from a connection that was already replaced or closed.
@@ -142,22 +169,28 @@ object RelaySockets {
             post {
                 if (!closed) {
                     closed = true
-                    flush() // everything that arrived before the close comes first
+                    if (!overflowed) flush() // everything that arrived before the close comes first
                     sockets.remove(id)
-                    toPage(JSONObject().put("t", "close").put("id", id).put("code", code).put("reason", reason).put("clean", clean))
+                    sendClose(code, reason, clean)
                 }
             }
         }
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            post { toPage(JSONObject().put("t", "open").put("id", id)) }
+            post {
+                openedAt = SystemClock.elapsedRealtime()
+                toPage(JSONObject().put("t", "open").put("id", id))
+            }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             post {
-                if (holding) {
-                    held.add(text)
-                    if (held.size >= MAX_HELD) flush() // don't let a very long absence grow memory
+                if (holding && SystemClock.elapsedRealtime() - openedAt > SETTLE_MS) {
+                    if (!overflowed) held.add(text)
+                    if (held.size >= MAX_HELD) {
+                        overflowed = true
+                        held.clear()
+                    }
                 } else {
                     toPage(JSONObject().put("t", "msg").put("id", id).put("data", text))
                 }

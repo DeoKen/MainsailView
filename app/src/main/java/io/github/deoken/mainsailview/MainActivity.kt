@@ -11,6 +11,9 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.Rational
 import android.view.View
 import android.view.ViewGroup
@@ -54,6 +57,7 @@ class MainActivity : AppCompatActivity(), WebViewHolder.Host {
     private var shownPrinters: List<Printer> = emptyList()
 
     private var imeVisible = false
+    private val onUpdaterChange = { offerInstallPermissionOnce() }
 
     // An element the page put in fullscreen (e.g. the webcam video), shown over everything.
     private var fullscreenView: View? = null
@@ -158,6 +162,20 @@ class MainActivity : AppCompatActivity(), WebViewHolder.Host {
         updatePrinterTabs()
         loadSelectedPrinter()
         applyUiScale()
+        offerInstallPermissionOnce()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        PrinterStatus.onChange = { showPrinterStates() }
+        Updater.onChange = onUpdaterChange
+    }
+
+    override fun onStop() {
+        super.onStop()
+        PrinterStatus.onChange = null
+        // Settings, opened from here, starts before this screen stops.
+        if (Updater.onChange === onUpdaterChange) Updater.onChange = null
     }
 
     // singleTask: a launcher shortcut tapped while the app is open arrives here.
@@ -292,7 +310,7 @@ class MainActivity : AppCompatActivity(), WebViewHolder.Host {
             shownPrinters = printers
             printerTabs.removeAllTabs()
             printers.forEach { printer ->
-                val tab = printerTabs.newTab().setText(printer.name).setTag(printer)
+                val tab = printerTabs.newTab().setTag(printer)
                 printerTabs.addTab(tab, false)
                 tab.view.setOnLongClickListener { openSettings(); true }
             }
@@ -300,6 +318,35 @@ class MainActivity : AppCompatActivity(), WebViewHolder.Host {
         val index = printers.indexOfFirst { it.id == selectedId }
         if (index >= 0) printerTabs.selectTab(printerTabs.getTabAt(index))
         updatingTabs = false
+        showPrinterStates()
+    }
+
+    /** A dot before each printer's name: what it's doing. No dot until it's known. */
+    private fun showPrinterStates() {
+        for (i in 0 until printerTabs.tabCount) {
+            val tab = printerTabs.getTabAt(i) ?: continue
+            val printer = tab.tag as? Printer ?: continue
+            val (label, color) = when (PrinterStatus.of(printer)) {
+                PrintState.UNKNOWN -> null to 0
+                PrintState.OFFLINE -> R.string.state_offline to R.color.state_offline
+                PrintState.ERROR -> R.string.state_error to R.color.state_error
+                PrintState.IDLE -> R.string.state_idle to R.color.state_idle
+                PrintState.PRINTING -> R.string.state_printing to R.color.state_printing
+                PrintState.PAUSED -> R.string.state_paused to R.color.state_paused
+            }
+            val description = if (label == null) printer.name else getString(R.string.printer_state, printer.name, getString(label))
+            if (tab.contentDescription == description) continue
+            tab.contentDescription = description
+            tab.text = if (label == null) {
+                printer.name
+            } else {
+                // Offline is hollow, so it isn't told by its colour alone.
+                SpannableStringBuilder(if (label == R.string.state_offline) "○" else "●").apply {
+                    setSpan(ForegroundColorSpan(ContextCompat.getColor(this@MainActivity, color)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    append("  ").append(printer.name)
+                }
+            }
+        }
     }
 
     private fun applyBarPosition() {
@@ -334,6 +381,20 @@ class MainActivity : AppCompatActivity(), WebViewHolder.Host {
             .setTitle(R.string.battery_title)
             .setMessage(R.string.battery_message)
             .setPositiveButton(R.string.battery_allow) { _, _ -> Battery.requestUnrestricted(this) }
+            .setNegativeButton(R.string.not_now, null)
+            .show()
+    }
+
+    /** An update is waiting, but Android's switch for installing it is still off: ask once. */
+    private fun offerInstallPermissionOnce() {
+        if (!Prefs.autoUpdate(this) || Prefs.askedInstallPermission(this) || Updater.canInstall(this)) return
+        val version = Updater.readyVersion(this) ?: return
+        if (isInPictureInPictureMode || fullscreenView != null) return
+        Prefs.setAskedInstallPermission(this)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.update_ready_title, version))
+            .setMessage(R.string.update_permission_message)
+            .setPositiveButton(R.string.battery_allow) { _, _ -> Updater.requestPermission(this) }
             .setNegativeButton(R.string.not_now, null)
             .show()
     }
@@ -404,6 +465,7 @@ class MainActivity : AppCompatActivity(), WebViewHolder.Host {
     }
 
     override fun onWebViewReset() {
+        hideFullscreen() // what was fullscreen went with the old page
         webView = WebViewHolder.attach(this, this, container)
         loadSelectedPrinter()
     }

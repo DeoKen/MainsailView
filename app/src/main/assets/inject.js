@@ -34,9 +34,10 @@
 
     // Watch the page's own Moonraker websocket (without changing it) so the app can tell,
     // when it comes back to the foreground, whether Mainsail lost its connection. Only the
-    // first Moonraker URL the page opens counts, and its reconnects to that same URL:
-    // Mainsail's printer farm opens /websocket connections to other printers too, and one
-    // of those being offline must not count as this printer's connection being lost.
+    // connection to the printer Mainsail is showing counts (the first one the page opens,
+    // until Mainsail's client is pointed at another printer): its printer farm opens
+    // /websocket connections to other printers too, and one of those being offline must not
+    // count as this printer's connection being lost.
     var NativeWS = window.WebSocket;
     var mainSocketUrl = null;
     var mainSocket = null;
@@ -58,6 +59,19 @@
     var relayBridge = isTop ? window.MainsailViewSocket : null;
     var relays = {};
     var relayCounter = 0;
+
+    // Mainsail drops a connection that brings no message for 10 s. A relayed connection is
+    // watched by the app itself, and its messages are held while the app is in the background,
+    // so silence doesn't mean the printer is gone: hand Mainsail an empty message (which it
+    // ignores) often enough to keep it from giving up on a healthy connection.
+    var KEEP_ALIVE_MS = 4000;
+    function keepAlive(ws) {
+        ws._keepAlive = setInterval(function () {
+            if (ws.readyState !== 1) clearInterval(ws._keepAlive);
+            else if (typeof ws.onmessage === 'function') ws.onmessage(new MessageEvent('message', { data: '{"jsonrpc":"2.0"}' }));
+        }, KEEP_ALIVE_MS);
+    }
+
     function RelaySocket(url) {
         this.url = new URL(url, location.href).href;
         this.readyState = 0;
@@ -115,6 +129,7 @@
             if (!ws) return;
             if (m.t === 'open') {
                 ws.readyState = 1;
+                keepAlive(ws);
                 ws.dispatchEvent(new Event('open'));
             } else if (m.t === 'msg') {
                 if (ws.readyState === 1) ws.dispatchEvent(new MessageEvent('message', { data: m.data }));
@@ -126,6 +141,7 @@
                 }
             } else if (m.t === 'close') {
                 delete relays[m.id];
+                clearInterval(ws._keepAlive);
                 var wasOpen = ws.readyState === 1 || ws.readyState === 2;
                 ws.readyState = 3;
                 if (!m.clean && !wasOpen) ws.dispatchEvent(new Event('error'));
@@ -142,7 +158,9 @@
         var openedAt = 0;
         ws.addEventListener('open', function () {
             openedAt = lastMessageAt = Date.now();
-            log('Connected to the printer');
+            var vm = mainsailVm();
+            var version = vm && vm.$store && vm.$store.state && vm.$store.state.packageVersion;
+            log('Connected to the printer' + (version ? ' (Mainsail ' + version + ')' : ''));
         });
         ws.addEventListener('message', function () {
             lastMessageAt = Date.now();
@@ -159,7 +177,6 @@
             if (ws.readyState === NativeWS.OPEN) log('Mainsail closed its connection itself; last message ' + ago(lastMessageAt));
             return nativeClose.apply(ws, arguments);
         };
-        patchHeartbeat();
     }
 
     if (NativeWS) {
@@ -169,10 +186,14 @@
             if (isMoonraker && relayBridge && protocols === undefined) ws = new RelaySocket(url);
             else ws = protocols === undefined ? new NativeWS(url) : new NativeWS(url, protocols);
             if (isTop && isMoonraker) {
+                var shownUrl = clientUrl();
                 if (mainSocketUrl === null) {
-                    mainSocketUrl = ws.url;
+                    mainSocketUrl = shownUrl || ws.url;
                     log(ws instanceof RelaySocket ? 'Printer connection is relayed through the app'
                         : 'Printer connection is NOT relayed (WebView too old?)');
+                } else if (shownUrl && shownUrl !== mainSocketUrl) {
+                    log('Mainsail switched to another printer');
+                    mainSocketUrl = shownUrl;
                 }
                 if (ws.url === mainSocketUrl) {
                     mainSocket = ws;
@@ -196,6 +217,14 @@
         var root = document.querySelector('[data-app]') || document.getElementById('app');
         var vm = root && root.__vue__;
         return vm && vm.$socket ? vm : null;
+    }
+
+    // The address Mainsail's own client connects to, or null if it isn't there (yet).
+    function clientUrl() {
+        var vm = mainsailVm();
+        if (!vm) return null;
+        var client = vm.$socket.socket || vm.$socket; // Mainsail 2.20 moved it one level down
+        return typeof client.url === 'string' && client.url ? new URL(client.url, location.href).href : null;
     }
 
     // Does what Mainsail's own "Try again" button does (TheConnectingDialog.reconnect):
@@ -233,48 +262,6 @@
             log('Still disconnected: pressing Try again');
             if (!mv.reconnect()) log('Try again is not available in this Mainsail');
         }, 6000);
-    }
-
-    // Mainsail drops the connection when no message arrives for 10 s (its heartbeat). If the
-    // page was paused in the background, that timer can fire on resume before the messages
-    // that arrived meanwhile are handled, wrongly killing a healthy connection. Same check,
-    // but it looks again 3 s later before giving up. Only patched if Mainsail looks as expected.
-    var heartbeatPatched = false;
-    var heartbeatTries = 0;
-    function patchHeartbeat() {
-        if (heartbeatPatched) return;
-        var vm = mainsailVm();
-        if (!vm) {
-            if (heartbeatTries++ < 60) setTimeout(patchHeartbeat, 1000);
-            return;
-        }
-        var client = vm.$socket;
-        if (typeof client.heartbeat !== 'function' || !('heartbeatTimer' in client)) {
-            log('Mainsail heartbeat not found; left as is');
-            return;
-        }
-        heartbeatPatched = true;
-        var confirming = false;
-        client.heartbeat = function () {
-            var self = this;
-            if (confirming) log('Kept the connection: messages were still arriving after a pause');
-            confirming = false;
-            if (self.heartbeatTimer) clearTimeout(self.heartbeatTimer);
-            // A relayed connection is watched by the app itself (it pings the printer from a
-            // process the phone doesn't freeze), and messages for a page in the background are
-            // held until it returns, so silence here doesn't mean the printer is gone.
-            if (self.instance instanceof RelaySocket) return;
-            self.heartbeatTimer = window.setTimeout(function () {
-                confirming = true;
-                self.heartbeatTimer = window.setTimeout(function () {
-                    confirming = false;
-                    if (!self.instance || self.instance.readyState !== NativeWS.OPEN || !self.store) return;
-                    log('No message from the printer for 13 s: disconnecting (Mainsail heartbeat)');
-                    self.close();
-                    self.store.dispatch('socket/onClose');
-                }, 3000);
-            }, 10000);
-        };
     }
 
     // Notes when the page itself was paused (frozen or heavily throttled by the phone).

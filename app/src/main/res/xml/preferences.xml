@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <!-- Filled in by SettingsActivity: one entry per printer plus "Add printer". -->
+    <!-- Filled in by SettingsActivity: the printers plus "Add printer". -->
     <PreferenceCategory
         app:key="printers"
         app:title="@string/category_printers" />
@@ -47,10 +47,27 @@
             app:defaultValue="10"
             app:key="kill_minutes"
             app:title="@string/pref_kill_minutes" />
+        <SwitchPreferenceCompat
+            app:defaultValue="true"
+            app:key="keep_open_printing"
+            app:summary="@string/pref_keep_open_printing_summary"
+            app:title="@string/pref_keep_open_printing" />
         <Preference
             app:key="connection_log"
             app:persistent="false"
             app:summary="@string/pref_connection_log_summary"
             app:title="@string/pref_connection_log" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/category_updates">
+        <SwitchPreferenceCompat
+            app:defaultValue="true"
+            app:key="auto_update"
+            app:summary="@string/pref_auto_update_summary"
+            app:title="@string/pref_auto_update" />
+        <Preference
+            app:key="app_version"
+            app:persistent="false"
+            app:title="@string/pref_app_version" />
     </PreferenceCategory>
 </PreferenceScreen>

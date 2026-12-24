@@ -2,7 +2,6 @@ package io.github.deoken.mainsailview
 
 import android.os.Bundle
 import android.text.InputType
-import android.view.LayoutInflater
 import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -15,8 +14,6 @@ import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.textfield.TextInputLayout
 import kotlin.math.roundToInt
 
 class SettingsActivity : AppCompatActivity() {
@@ -69,7 +66,7 @@ class SettingsActivity : AppCompatActivity() {
                 setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_NUMBER }
                 setSummaryProvider { pref ->
                     val value = (pref as EditTextPreference).text?.trim()?.toIntOrNull() ?: 10
-                    getString(R.string.pref_kill_minutes_summary, value.toString())
+                    if (value == 0) getString(R.string.pref_kill_minutes_never) else getString(R.string.pref_kill_minutes_summary, value)
                 }
             }
             findPreference<Preference>("connection_log")?.setOnPreferenceClickListener {
@@ -80,11 +77,20 @@ class SettingsActivity : AppCompatActivity() {
                 Battery.requestUnrestricted(requireContext())
                 true
             }
-            rebuildPrinterList()
+            findPreference<Preference>("app_version")?.setOnPreferenceClickListener {
+                onVersionTapped()
+                true
+            }
+            findPreference<Preference>("auto_update")?.setOnPreferenceChangeListener { _, _ ->
+                view?.post { showUpdateState() } // once it's saved
+                true
+            }
+            setupPrinters()
         }
 
         override fun onResume() {
             super.onResume()
+            showUpdateState()
             // The screen may have changed (folded/unfolded) since the labels were built.
             setupUiScale()
             findPreference<Preference>("battery")?.summary = getString(
@@ -130,7 +136,8 @@ class SettingsActivity : AppCompatActivity() {
                 R.string.pref_screens_summary,
                 getString(if (current == ScreenRole.COVER) R.string.screen_cover else R.string.screen_main),
                 getString(if (Screens.foldVisible) R.string.yes else R.string.no),
-                getString(if (Screens.isFoldable(activity)) R.string.yes else R.string.no)
+                getString(if (Screens.isFoldable(activity)) R.string.yes else R.string.no),
+                getString(if (Screens.multiWindow) R.string.yes else R.string.no)
             )
             for (role in ScreenRole.values()) {
                 val pref = findPreference<ListPreference>(Prefs.uiScaleKey(role)) ?: continue
@@ -176,87 +183,73 @@ class SettingsActivity : AppCompatActivity() {
 
         // --- Printers ---
 
-        private fun rebuildPrinterList() {
+        private lateinit var printerList: PrinterListPreference
+
+        private fun setupPrinters() {
             val category = findPreference<PreferenceCategory>("printers") ?: return
-            category.removeAll()
             val ctx = preferenceManager.context
-            val printers = Prefs.printers(ctx)
-            printers.forEachIndexed { index, printer ->
-                category.addPreference(Preference(ctx).apply {
-                    key = "printer_${printer.id}"
-                    title = printer.name
-                    summary = printer.url
-                    isPersistent = false
-                    setOnPreferenceClickListener { showPrinterDialog(printer, index); true }
-                })
-            }
+            printerList = PrinterListPreference(ctx) { PrinterDialog.edit(it).show(childFragmentManager, "printer") }
+            printerList.key = "printer_list"
+            category.addPreference(printerList)
             category.addPreference(Preference(ctx).apply {
                 key = "add_printer"
                 title = getString(R.string.add_printer)
                 isPersistent = false
                 setIcon(R.drawable.ic_add)
-                setOnPreferenceClickListener { showPrinterDialog(null, printers.size); true }
+                setOnPreferenceClickListener { PrinterDialog.add().show(childFragmentManager, "printer"); true }
             })
+            childFragmentManager.setFragmentResultListener(PrinterDialog.RESULT, this) { _, _ -> showPrinters() }
+            showPrinters()
         }
 
-        private fun showPrinterDialog(existing: Printer?, index: Int) {
-            val ctx = requireContext()
-            val view = LayoutInflater.from(ctx).inflate(R.layout.dialog_printer, null)
-            val nameInput = view.findViewById<TextInputEditText>(R.id.nameInput)
-            val urlInput = view.findViewById<TextInputEditText>(R.id.urlInput)
-            val urlLayout = view.findViewById<TextInputLayout>(R.id.urlLayout)
-            val moveUp = view.findViewById<View>(R.id.moveUp)
-            nameInput.setText(existing?.name.orEmpty())
-            urlInput.setText(existing?.url.orEmpty())
+        private fun showPrinters() {
+            val printers = Prefs.printers(requireContext())
+            printerList.isVisible = printers.isNotEmpty()
+            printerList.show(printers)
+        }
 
-            val builder = MaterialAlertDialogBuilder(ctx)
-                .setTitle(if (existing == null) R.string.add_printer else R.string.edit_printer)
-                .setView(view)
-                .setPositiveButton(R.string.save, null)
-                .setNegativeButton(R.string.cancel, null)
-            if (existing != null) {
-                builder.setNeutralButton(R.string.delete) { _, _ ->
-                    Prefs.savePrinters(ctx, Prefs.printers(ctx).filter { it.id != existing.id })
-                    rebuildPrinterList()
-                }
+        // --- Updates ---
+
+        private val onUpdaterChange = { showUpdateState() }
+
+        override fun onStart() {
+            super.onStart()
+            Updater.onChange = onUpdaterChange
+        }
+
+        override fun onStop() {
+            super.onStop()
+            if (Updater.onChange === onUpdaterChange) Updater.onChange = null
+        }
+
+        private fun showUpdateState() {
+            val ctx = context ?: return
+            val ready = Updater.readyVersion(ctx)
+            val status = when {
+                !Updater.isReleaseBuild -> getString(R.string.update_own_build)
+                Updater.state == Updater.State.CHECKING -> getString(R.string.update_checking)
+                ready != null && !Updater.canInstall(ctx) -> getString(R.string.update_needs_permission, ready)
+                ready != null -> getString(if (Prefs.autoUpdate(ctx)) R.string.update_ready else R.string.update_ready_manual, ready)
+                Updater.state == Updater.State.FAILED -> getString(R.string.update_failed, Updater.error)
+                Updater.state == Updater.State.UP_TO_DATE -> getString(R.string.update_none)
+                else -> getString(R.string.update_tap_check)
             }
-            val dialog = builder.create()
-            if (existing != null && index > 0) {
-                moveUp.visibility = View.VISIBLE
-                moveUp.setOnClickListener {
-                    val printers = Prefs.printers(ctx).toMutableList()
-                    val i = printers.indexOfFirst { it.id == existing.id }
-                    if (i > 0) {
-                        printers.add(i - 1, printers.removeAt(i))
-                        Prefs.savePrinters(ctx, printers)
-                        rebuildPrinterList()
-                    }
-                    dialog.dismiss()
-                }
+            findPreference<Preference>("app_version")?.summary = getString(R.string.app_version_summary, BuildConfig.VERSION_NAME, status)
+        }
+
+        private fun onVersionTapped() {
+            val ctx = requireContext()
+            val ready = Updater.readyVersion(ctx)
+            when {
+                ready == null -> Updater.check(ctx)
+                !Updater.canInstall(ctx) -> Updater.requestPermission(ctx)
+                else -> MaterialAlertDialogBuilder(ctx)
+                    .setTitle(getString(R.string.update_ready_title, ready))
+                    .setMessage(R.string.update_install_message)
+                    .setPositiveButton(R.string.update_install) { _, _ -> Updater.install(ctx) }
+                    .setNegativeButton(R.string.not_now, null)
+                    .show()
             }
-            dialog.setOnShowListener {
-                // Set here rather than in the builder so a missing address keeps the dialog open.
-                dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val url = urlInput.text?.toString()?.trim().orEmpty()
-                    if (url.isEmpty()) {
-                        urlLayout.error = getString(R.string.address_required)
-                        return@setOnClickListener
-                    }
-                    val name = nameInput.text?.toString()?.trim()?.ifEmpty { null }
-                        ?: getString(R.string.printer_default_name, index + 1)
-                    val printers = Prefs.printers(ctx).toMutableList()
-                    if (existing == null) {
-                        printers.add(Prefs.newPrinter(name, url))
-                    } else {
-                        val i = printers.indexOfFirst { it.id == existing.id }
-                        if (i >= 0) printers[i] = existing.copy(name = name, url = url)
-                    }
-                    Prefs.savePrinters(ctx, printers)
-                    rebuildPrinterList()
-                    dialog.dismiss()
-                }
-            }
-            dialog.show()
         }
     }
 }

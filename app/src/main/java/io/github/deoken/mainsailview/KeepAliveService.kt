@@ -70,7 +70,11 @@ class KeepAliveService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val minutes = Prefs.killMinutes(this)
-        val text = if (minutes > 0) getString(R.string.notif_text, minutes) else getString(R.string.notif_text_never)
+        val text = when {
+            minutes == 0 -> getString(R.string.notif_text_never)
+            Prefs.keepOpenWhilePrinting(this) -> getString(R.string.notif_text_printing, minutes)
+            else -> getString(R.string.notif_text, minutes)
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.notif_title))

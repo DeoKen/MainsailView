@@ -89,6 +89,26 @@ object Prefs {
     fun killMinutes(context: Context): Int =
         sp(context).getString("kill_minutes", null)?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 10
 
+    /** Whether the close timer waits while the open printer is printing. */
+    fun keepOpenWhilePrinting(context: Context): Boolean =
+        sp(context).getBoolean("keep_open_printing", true)
+
+    fun autoUpdate(context: Context): Boolean =
+        sp(context).getBoolean("auto_update", true)
+
+    /** When the app last looked for an update (System.currentTimeMillis). */
+    fun lastUpdateCheck(context: Context): Long =
+        sp(context).getLong("last_update_check", 0)
+
+    fun setLastUpdateCheck(context: Context, time: Long) =
+        sp(context).edit { putLong("last_update_check", time) }
+
+    fun askedInstallPermission(context: Context): Boolean =
+        sp(context).getBoolean("asked_install_permission", false)
+
+    fun setAskedInstallPermission(context: Context) =
+        sp(context).edit { putBoolean("asked_install_permission", true) }
+
     fun keepScreenOn(context: Context): Boolean =
         sp(context).getBoolean("keep_screen_on", true)
 
