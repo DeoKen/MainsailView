@@ -189,14 +189,10 @@ step("Cover screen and split-screen on a foldable")
 restart_with(selected_printer_id="mock", fold_seen=True)  # a foldable, whose fold isn't in the window
 wait_for("no fold: the cover screen", lambda: "On the cover screen" in log(), 20)
 sh("settings put global enable_freeform_support 1; settings put global force_resizable_activities 1")
-for mode in (6, 5):  # multi-window, freeform: like split-screen, neither is told about the fold
-    sh(f"am force-stop {PKG}")
-    print(sh(f"am start --windowingMode {mode} -n {PKG}/.MainActivity"))
-    time.sleep(6)
-    screenshot(f"7-window-mode-{mode}")
-    print(mode, re.findall(r"mWindowingMode=\S+", sh(f"dumpsys activity activities | grep -A12 {PKG}"))[:3])
-    print("\n".join(log().splitlines()[-6:]))
-print("a shared window counts as the main screen:", "On the main screen, in split-screen" in log())
+sh(f"am force-stop {PKG}")
+sh(f"am start --windowingMode 6 -n {PKG}/.MainActivity")  # multi-window; like split-screen, not told about the fold
+wait_for("a shared window: the main screen", lambda: "On the main screen, in split-screen" in log(), 20)
+screenshot("7-multi-window")
 
 step("Updates itself")
 release = subprocess.run(["gh", "api", "repos/{owner}/{repo}/releases/latest", "--jq", ".tag_name"], capture_output=True, text=True)
@@ -217,15 +213,3 @@ else:
     print(log())
 
 print("\nAll good.")
-
-# TEMPORARY: small copies in the log
-import base64, io  # noqa: E402
-from PIL import Image  # noqa: E402
-for shot in sorted(OUT.glob("*.png")):
-    image = Image.open(shot).convert("RGB")
-    image.thumbnail((900, 900))
-    data = io.BytesIO()
-    image.save(data, "JPEG", quality=60)
-    text = base64.b64encode(data.getvalue()).decode()
-    for i in range(0, len(text), 4000):
-        print(f"SHOT {shot.stem} {text[i:i + 4000]}")
