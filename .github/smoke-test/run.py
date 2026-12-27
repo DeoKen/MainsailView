@@ -52,7 +52,7 @@ def check(what, ok):
         print(f"ok: {what}", flush=True)
         return
     screenshot("failed")
-    print(f"\nFAILED: {what}\n--- connection log\n{log()}\n--- crashes\n{adb('logcat', '-b', 'crash', '-d')[-6000:]}", flush=True)
+    print(f"\nFAILED: {what}\n--- on screen\n{sorted(ui())}\n--- connection log\n{log()}\n--- crashes\n{adb('logcat', '-b', 'crash', '-d')[-6000:]}", flush=True)
     sys.exit(1)
 
 
