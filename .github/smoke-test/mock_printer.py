@@ -23,7 +23,13 @@ if (%s) {
 
 
 def answer(method, params):
-    """Moonraker's answer, as far as Mainsail needs one to start up and show its dashboard."""
+    """Moonraker's answer, as far as Mainsail needs one to start up and show its dashboard.
+
+    Only while a webcam is set: otherwise Mainsail stops at its "Initialization failed" dialog, a
+    still page that the other steps rely on (a live dashboard keeps uiautomator from reading the tabs).
+    """
+    if not state["webcams"]:
+        return {}
     if method == "server.database.get_item" and params.get("namespace") == "mainsail":
         # The phone layout hides the webcam unless told otherwise.
         panels = ["webcam", "toolhead-control", "extruder-control", "macros", "machine-settings", "miscellaneous", "temperature"]
