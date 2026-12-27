@@ -19,6 +19,10 @@ in a WebView that stays connected while you're in other apps.
   20 minutes) the page refreshes its data over a new connection when you return.
 - Webcams pause in the background: Mainsail stops MJPEG itself, and the app closes WebRTC
   streams and makes Mainsail reconnect them when you come back.
+- A webcam shown in an embedded player (Mainsail's "Iframe" service, e.g. camera-streamer's
+  `/webcam/webrtc` page, which connects only once) is reloaded when it has shown no picture for
+  8 s, then again after 10, 20 and 40 s and every 60 s while it stays dead (only while the app is
+  on screen). Each reload is noted in the connection log.
 - After a configurable time in the background (default 10 min, 0 = never) the app closes
   itself, unless the open printer is still printing or paused (can be turned off) or a download
   is running. The notification's **Close** button, or swiping it out of recents, closes it right away.

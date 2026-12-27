@@ -20,6 +20,11 @@ DATA = f"/data/data/{PKG}"
 PORT = 8123
 MOCK, DEAD = f"10.0.2.2:{PORT}", "10.0.2.2:9"
 PRINTERS = [{"id": "dead", "name": "Dead", "url": DEAD}, {"id": "mock", "name": "Mock", "url": MOCK}]
+# Shown in an embedded player, like camera-streamer's /webcam/webrtc page (see mock_printer).
+WEBCAM = {"name": "cam", "uid": "1", "enabled": True, "service": "iframe", "location": "printer",
+          "stream_url": "/webcam/webrtc", "snapshot_url": "", "target_fps": 15, "target_fps_idle": 5,
+          "aspect_ratio": "16:9", "flip_horizontal": False, "flip_vertical": False, "rotation": 0,
+          "icon": "mdiWebcam", "extra_data": {}, "source": "database"}
 
 
 def adb(*args, timeout=60):
@@ -193,6 +198,16 @@ sh(f"am force-stop {PKG}")
 sh(f"am start --windowingMode 6 -n {PKG}/.MainActivity")  # multi-window; like split-screen, not told about the fold
 wait_for("a shared window: the main screen", lambda: "On the main screen, in split-screen" in log(), 20)
 screenshot("7-multi-window")
+
+step("Reloads a webcam that shows no picture")
+mock_printer.state.update(webcams=[WEBCAM], cam_works=False, cam_loads=0)
+restart_with(selected_printer_id="mock")
+wait_for("the webcam is reloaded", lambda: "Webcam had no picture" in log(), 60)
+check("its page was loaded again", mock_printer.state["cam_loads"] >= 2)
+mock_printer.state["cam_works"] = True
+wait_for("it shows a picture after the next reload", lambda: "Webcam is showing a picture again" in log(), 60)
+screenshot("8-webcam")
+mock_printer.state["webcams"] = []
 
 step("Updates itself")
 release = subprocess.run(["gh", "api", "repos/{owner}/{repo}/releases/latest", "--jq", ".tag_name"], capture_output=True, text=True)

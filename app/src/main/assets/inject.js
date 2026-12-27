@@ -1,5 +1,6 @@
 // Injected into every Mainsail page at document start (see WebViewHolder). It:
 // - pauses webcams while the app is in the background and restarts them on return,
+// - reloads an embedded webcam player that shows no picture,
 // - lets the app see whether Mainsail lost its Moonraker connection and reconnect it,
 // - reports fullscreen elements (for picture-in-picture),
 // - drops a text box's focus on taps elsewhere (stops the keyboard popping back up),
@@ -318,9 +319,93 @@
         document.querySelectorAll('iframe[data-mv-src]').forEach(function (f) {
             var src = f.getAttribute('data-mv-src');
             f.removeAttribute('data-mv-src');
+            camFrameState.delete(f); // a fresh start: its first stall is reloaded right away
             if (src) f.setAttribute('src', src);
         });
     }
+
+    // Embedded players may connect only once and never retry (camera-streamer's /webrtc
+    // page does exactly that): if that one try fails, e.g. because the phone's network is
+    // still waking up on return, or the stream is dropped later, the picture stays empty
+    // for good. Inside such a frame (this script runs there too), watch its videos; after
+    // CAM_STALL_MS without a picture, ask the page to reload that frame. The page reloads
+    // it at once the first time, then waits CAM_RETRY_GAPS_MS between tries.
+    var CAM_STALL_MS = 8000;
+    var CAM_RETRY_GAPS_MS = [10000, 20000, 40000, 60000];
+    var CAM_LOGGED_TRIES = 5;
+    var CAM_MESSAGE = '__mainsailViewCam';
+
+    if (!isTop) {
+        var noPictureSince = 0;
+        var lastCamCheck = Date.now();
+        var reportedPicture = false;
+        var tellPage = function (state, ms) {
+            try {
+                var msg = { state: state, ms: ms || 0 };
+                msg[CAM_MESSAGE] = true;
+                window.parent.postMessage(msg, '*');
+            } catch (e) {}
+        };
+        setInterval(function () {
+            var now = Date.now();
+            var paused = now - lastCamCheck > 5000; // the page was frozen: start counting afresh
+            lastCamCheck = now;
+            var videos = document.getElementsByTagName('video');
+            if (paused || document.visibilityState === 'hidden' || videos.length === 0) {
+                noPictureSince = 0;
+                return;
+            }
+            var picture = false;
+            for (var i = 0; i < videos.length; i++) {
+                var v = videos[i];
+                var t = v.currentTime;
+                // Has a frame and is moving on, or was paused with a frame showing (by hand).
+                if (v.readyState >= 2 && (v.paused || t !== v.__mvLastTime)) picture = true;
+                v.__mvLastTime = t;
+            }
+            if (picture) {
+                noPictureSince = 0;
+                if (!reportedPicture) tellPage('picture');
+                reportedPicture = true;
+                return;
+            }
+            reportedPicture = false;
+            if (!noPictureSince) noPictureSince = now;
+            else if (now - noPictureSince >= CAM_STALL_MS) tellPage('stalled', now - noPictureSince);
+        }, 2000);
+    }
+
+    // In the page: reload a webcam frame that reports no picture, with growing gaps.
+    var camFrameState = new WeakMap();
+    if (isTop) window.addEventListener('message', function (e) {
+        var d = e.data;
+        if (!d || d[CAM_MESSAGE] !== true) return;
+        var frame = null;
+        webcamFrames().forEach(function (f) {
+            if (f.contentWindow === e.source) frame = f;
+        });
+        if (!frame) return;
+        var s = camFrameState.get(frame);
+        if (!s) camFrameState.set(frame, (s = { tries: 0, lastTryAt: 0 }));
+        if (d.state === 'picture') {
+            if (s.tries > 0) log('Webcam is showing a picture again (after ' + s.tries + (s.tries === 1 ? ' reload)' : ' reloads)'));
+            s.tries = 0;
+            return;
+        }
+        if (d.state !== 'stalled' || isSuspended || frame.hasAttribute('data-mv-src')) return;
+        var now = Date.now();
+        if (s.tries > 0 && now - s.lastTryAt < CAM_RETRY_GAPS_MS[Math.min(s.tries - 1, CAM_RETRY_GAPS_MS.length - 1)]) return;
+        var src = frame.getAttribute('src');
+        if (!src || src === 'about:blank') return;
+        s.tries++;
+        s.lastTryAt = now;
+        if (s.tries <= CAM_LOGGED_TRIES) {
+            log('Webcam had no picture for ' + Math.round(d.ms / 1000) + ' s: reloading it' +
+                (s.tries > 1 ? ' (try ' + s.tries + ')' : '') +
+                (s.tries === CAM_LOGGED_TRIES ? '; will keep trying every ' + CAM_RETRY_GAPS_MS[CAM_RETRY_GAPS_MS.length - 1] / 1000 + ' s without logging it' : ''));
+        }
+        frame.setAttribute('src', src); // setting src, even to the same address, loads it again
+    });
 
     mv.suspendCams = function () {
         isSuspended = true;
