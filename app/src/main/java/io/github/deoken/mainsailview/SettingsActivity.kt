@@ -224,12 +224,11 @@ class SettingsActivity : AppCompatActivity() {
 
         private fun showUpdateState() {
             val ctx = context ?: return
-            val ready = Updater.readyVersion(ctx)
+            val available = Updater.availableVersion(ctx)
             val status = when {
                 !Updater.isReleaseBuild -> getString(R.string.update_own_build)
                 Updater.state == Updater.State.CHECKING -> getString(R.string.update_checking)
-                ready != null && !Updater.canInstall(ctx) -> getString(R.string.update_needs_permission, ready)
-                ready != null -> getString(if (Prefs.autoUpdate(ctx)) R.string.update_ready else R.string.update_ready_manual, ready)
+                available != null -> getString(R.string.update_available, available)
                 Updater.state == Updater.State.FAILED -> getString(R.string.update_failed, Updater.error)
                 Updater.state == Updater.State.UP_TO_DATE -> getString(R.string.update_none)
                 else -> getString(R.string.update_tap_check)
@@ -239,17 +238,7 @@ class SettingsActivity : AppCompatActivity() {
 
         private fun onVersionTapped() {
             val ctx = requireContext()
-            val ready = Updater.readyVersion(ctx)
-            when {
-                ready == null -> Updater.check(ctx)
-                !Updater.canInstall(ctx) -> Updater.requestPermission(ctx)
-                else -> MaterialAlertDialogBuilder(ctx)
-                    .setTitle(getString(R.string.update_ready_title, ready))
-                    .setMessage(R.string.update_install_message)
-                    .setPositiveButton(R.string.update_install) { _, _ -> Updater.install(ctx) }
-                    .setNegativeButton(R.string.not_now, null)
-                    .show()
-            }
+            if (Updater.availableVersion(ctx) != null) Updater.openReleasePage(ctx) else Updater.check(ctx)
         }
     }
 }

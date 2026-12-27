@@ -1,7 +1,7 @@
 """Runs the app on an emulator against the real Mainsail and a mock printer, before a release.
 
-Installed apps update themselves to each release, so one that can't start, connect or update
-would be stuck. Usage: run.py <apk> <apk with a lower build number> <unpacked mainsail.zip> <output folder>
+An installed app that can't start, connect or see a new release would leave its user stuck.
+Usage: run.py <apk> <apk with a lower build number> <unpacked mainsail.zip> <output folder>
 """
 import json
 import pathlib
@@ -209,7 +209,7 @@ wait_for("it shows a picture after the next reload", lambda: "Webcam is showing 
 screenshot("8-webcam")
 mock_printer.state["webcams"] = []
 
-step("Updates itself")
+step("Tells about a new version")
 release = subprocess.run(["gh", "api", "repos/{owner}/{repo}/releases/latest", "--jq", ".tag_name"], capture_output=True, text=True)
 if release.returncode != 0:
     print("skipped: nothing released yet")
@@ -217,14 +217,11 @@ else:
     latest = release.stdout.strip().removeprefix("v")
     adb("uninstall", PKG)
     print(adb("install", OLD_APK, timeout=180))
-    sh(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow")
-    restart_with(auto_update=True, kill_minutes="1", selected_printer_id="mock")
-    wait_for(f"release {latest} is downloaded", lambda: f"Downloaded update {latest}" in log(), 90)
-    home()
-    wait_for(f"{latest} is installed after closing", lambda: f"versionName={latest}" in sh(f"dumpsys package {PKG}"), 150)
-    open_app()
-    time.sleep(8)
-    check("the updated app starts", pid())
+    sh(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+    restart_with(auto_update=True, selected_printer_id="mock")
+    wait_for(f"release {latest} is found", lambda: f"Update {latest} is available" in log(), 90)
+    check("the user is notified", f"MainsailView {latest} is out" in sh("dumpsys notification --noredact"))
+    check("nothing is installed by the app", "versionCode=2 " in sh(f"dumpsys package {PKG}"))
     print(log())
 
 print("\nAll good.")

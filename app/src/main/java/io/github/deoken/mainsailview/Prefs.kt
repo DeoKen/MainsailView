@@ -103,11 +103,19 @@ object Prefs {
     fun setLastUpdateCheck(context: Context, time: Long) =
         sp(context).edit { putLong("last_update_check", time) }
 
-    fun askedInstallPermission(context: Context): Boolean =
-        sp(context).getBoolean("asked_install_permission", false)
+    /** The newest release the last check found, e.g. "0.3.26", or null. */
+    fun availableUpdate(context: Context): String? =
+        sp(context).getString("available_update", null)
 
-    fun setAskedInstallPermission(context: Context) =
-        sp(context).edit { putBoolean("asked_install_permission", true) }
+    fun setAvailableUpdate(context: Context, version: String?) =
+        sp(context).edit { putString("available_update", version) }
+
+    /** The release the user was last notified about, so each one is announced once. */
+    fun notifiedUpdate(context: Context): String? =
+        sp(context).getString("notified_update", null)
+
+    fun setNotifiedUpdate(context: Context, version: String) =
+        sp(context).edit { putString("notified_update", version) }
 
     fun keepScreenOn(context: Context): Boolean =
         sp(context).getBoolean("keep_screen_on", true)

@@ -58,7 +58,6 @@ class MainActivity : AppCompatActivity(), WebViewHolder.Host {
     private var shownPrinters: List<Printer> = emptyList()
 
     private var imeVisible = false
-    private val onUpdaterChange = { offerInstallPermissionOnce() }
 
     // An element the page put in fullscreen (e.g. the webcam video), shown over everything.
     private var fullscreenView: View? = null
@@ -163,20 +162,16 @@ class MainActivity : AppCompatActivity(), WebViewHolder.Host {
         updatePrinterTabs()
         loadSelectedPrinter()
         applyUiScale()
-        offerInstallPermissionOnce()
     }
 
     override fun onStart() {
         super.onStart()
         PrinterStatus.onChange = { showPrinterStates() }
-        Updater.onChange = onUpdaterChange
     }
 
     override fun onStop() {
         super.onStop()
         PrinterStatus.onChange = null
-        // Settings, opened from here, starts before this screen stops.
-        if (Updater.onChange === onUpdaterChange) Updater.onChange = null
     }
 
     // singleTask: a launcher shortcut tapped while the app is open arrives here.
@@ -394,20 +389,6 @@ class MainActivity : AppCompatActivity(), WebViewHolder.Host {
             .setTitle(R.string.battery_title)
             .setMessage(R.string.battery_message)
             .setPositiveButton(R.string.battery_allow) { _, _ -> Battery.requestUnrestricted(this) }
-            .setNegativeButton(R.string.not_now, null)
-            .show()
-    }
-
-    /** An update is waiting, but Android's switch for installing it is still off: ask once. */
-    private fun offerInstallPermissionOnce() {
-        if (!Prefs.autoUpdate(this) || Prefs.askedInstallPermission(this) || Updater.canInstall(this)) return
-        val version = Updater.readyVersion(this) ?: return
-        if (isInPictureInPictureMode || fullscreenView != null) return
-        Prefs.setAskedInstallPermission(this)
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.update_ready_title, version))
-            .setMessage(R.string.update_permission_message)
-            .setPositiveButton(R.string.battery_allow) { _, _ -> Updater.requestPermission(this) }
             .setNegativeButton(R.string.not_now, null)
             .show()
     }

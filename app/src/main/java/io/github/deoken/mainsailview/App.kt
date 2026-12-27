@@ -212,8 +212,7 @@ class App : Application(), DefaultLifecycleObserver {
         PrinterStatus.stop()
         WebViewHolder.destroy()
         activities.toList().forEach { it.finishAndRemoveTask() }
-        // A waiting update goes in now. Until Android has it, the service keeps the process alive.
-        if (Updater.installOnClose(this) { exit() }) handler.postDelayed({ exit() }, 10_000) else exit()
+        exit()
     }
 
     private fun exit() {

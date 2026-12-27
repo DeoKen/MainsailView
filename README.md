@@ -41,10 +41,10 @@ in a WebView that stays connected while you're in other apps.
 Download the APK from the [latest release](https://github.com/DeoKen/MainsailView/releases/latest)
 on your phone and open it. It installs over an older version without losing settings.
 
-After that the app updates itself: it looks for a new release at most twice a day, downloads it,
-and installs it when the app next closes. The first time, it asks you to allow it to install
-apps. On Samsung phones, Auto Blocker must be off. You can turn automatic updates off, or
-install one right away, under **Settings → Updates**.
+The app looks for a new release at most twice a day. When there is one, it shows a notification
+(and **Settings → Updates** says so); tap it to open the release page, then download and install the
+APK the same way. The app can't install anything itself: an app that installs apps gets flagged by
+Play Protect as possibly harmful. You can turn the check off under **Settings → Updates**.
 
 ## Making a release
 
